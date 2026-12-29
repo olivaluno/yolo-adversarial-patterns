@@ -34,11 +34,18 @@
   <div class="row">
     <button id="startCam" class="primary">Webcam starten</button>
     <button id="stopCam" class="hidden">Webcam stoppen</button>
-    <label>oder Foto hochladen: <input type="file" id="file" accept="image/*"></label>
+    <button id="snap">Foto von der Webcam</button>
+  </div>
+  <div class="row">
+    <label>Fotos hochladen (eine oder mehrere): <input type="file" id="file" accept="image/*" multiple></label>
+  </div>
+  <div class="row">
+    <label>Ganzen Ordner hochladen: <input type="file" id="folder" accept="image/*" webkitdirectory></label>
   </div>
 
   <div class="status" id="status">Lade Modell …</div>
   <div class="row"><span id="count"></span></div>
+  <div id="list" class="status"></div>
 
   <div class="stage">
     <video id="video" playsinline muted class="hidden"></video>
@@ -180,23 +187,82 @@ $("stopCam").onclick = () => {
   statusEl.textContent = "Webcam gestoppt.";
 };
 
-$("file").onchange = async (ev) => {
-  const f = ev.target.files[0];
-  if (!f || !session) return;
+function stopWebcam() {
   running = false;
-  if (stream) { stream.getTracks().forEach((t) => t.stop()); }
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  stream = null;
+  video.srcObject = null;
+  video.classList.add("hidden");
   $("stopCam").classList.add("hidden");
   $("startCam").classList.remove("hidden");
-  video.classList.add("hidden");
-  const url = URL.createObjectURL(f);
-  photo.onload = async () => {
-    photo.classList.remove("hidden");
-    const dets = await detect(photo, photo.naturalWidth, photo.naturalHeight);
-    draw(dets, photo.naturalWidth, photo.naturalHeight);
-    overlay.style.width = "100%";
-    statusEl.textContent = "Foto ausgewertet.";
-  };
-  photo.src = url;
+}
+
+// Eine Bilddatei laden und auswerten, gibt die Anzahl der Personen zurück
+function analyzeFile(f) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(f);
+    const img = new Image();
+    img.onload = async () => {
+      try {
+        photo.src = url;
+        photo.classList.remove("hidden");
+        const dets = await detect(img, img.naturalWidth, img.naturalHeight);
+        draw(dets, img.naturalWidth, img.naturalHeight);
+        URL.revokeObjectURL(url);
+        resolve({ name: f.webkitRelativePath || f.name, count: dets.length });
+      } catch (e) { reject(e); }
+    };
+    img.onerror = () => reject(new Error("Datei nicht lesbar: " + f.name));
+    img.src = url;
+  });
+}
+
+// Mehrere Dateien oder einen Ordner nacheinander auswerten
+async function analyzeMany(files) {
+  const images = [...files].filter((f) => f.type.startsWith("image/"));
+  if (!session) return;
+  stopWebcam();
+  if (images.length === 0) { statusEl.textContent = "Keine Bilder gefunden."; return; }
+  const lines = [];
+  for (let i = 0; i < images.length; i++) {
+    statusEl.textContent = `Werte aus: ${i + 1} von ${images.length} …`;
+    try {
+      const r = await analyzeFile(images[i]);
+      lines.push(`${r.name}: ${r.count} Person(en)`);
+    } catch (e) {
+      lines.push(`${images[i].name}: Fehler (${e.message})`);
+    }
+    $("list").textContent = lines.join("\n");
+  }
+  statusEl.textContent = `Fertig: ${images.length} Bild(er) ausgewertet.`;
+}
+
+$("file").onchange = (ev) => analyzeMany(ev.target.files);
+$("folder").onchange = (ev) => analyzeMany(ev.target.files);
+
+// Einzelnes Webcam-Foto: aktuelles Bild der Kamera auswerten
+$("snap").onclick = async () => {
+  if (!session) return;
+  if (!video.srcObject) {
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" }, audio: false });
+    } catch (e) {
+      statusEl.textContent = "Kamera nicht verfügbar: " + e.message;
+      return;
+    }
+    video.srcObject = stream;
+    await video.play();
+  }
+  photo.classList.add("hidden");
+  video.classList.remove("hidden");
+  const w = video.videoWidth, h = video.videoHeight;
+  const snapCanvas = document.createElement("canvas");
+  snapCanvas.width = w; snapCanvas.height = h;
+  snapCanvas.getContext("2d").drawImage(video, 0, 0, w, h);
+  const dets = await detect(snapCanvas, w, h);
+  draw(dets, w, h);
+  $("list").textContent = `Webcam-Foto: ${dets.length} Person(en)`;
+  statusEl.textContent = "Webcam-Foto ausgewertet.";
 };
 
 loadModel();

@@ -1,6 +1,6 @@
 # YOLO im Browser: Personenerkennung ausprobieren
 
-**Hier geht es zur Seite:** https://olivaluno.github.io/yolo-adversarialpatterns/
+**Hier geht es zur Seite:** https://olivaluno.github.io/yolo-adversarial-patterns/
 
 Klick auf den Link, erlaube den Zugriff auf die Kamera, wenn der Browser fragt, und probier es aus. Du brauchst nichts zu installieren und kein Konto.
 
